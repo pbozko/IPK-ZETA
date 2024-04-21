@@ -86,7 +86,7 @@ void parse_arguments(int argc, char **argv){
 
     // search for help first? is help even part of assignment?
 
-    for(size_t index = 1; index < argc; index++){
+    for(int index = 1; index < argc; index++){
         string argument = string(argv[index]);
         string parameter = string(argv[index + 1]);
 
@@ -95,6 +95,8 @@ void parse_arguments(int argc, char **argv){
 
         } else if(argument == "--interface" || argument == "-i"){
             // set interface
+            interface = parameter;
+            // TODO: validate interface
 
         } else if(argument == "--tcp" || argument == "-t"){
             // set TCP flag
@@ -110,34 +112,30 @@ void parse_arguments(int argc, char **argv){
                 port_number = convert_to_int(parameter);
                 port_flag = true;
                 index++;
-                cout << "Port: " << port_number << "\n";
-            } catch(exception){
+            } catch(const exception &e){
                 cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
-
         } else if(argument == "--port-destination"){
             // set port destination flag and  number
             try{
                 destination_port_number = convert_to_int(parameter);
                 destination_flag = true;
                 index++;
-            } catch(exception){
+            } catch(const exception &e){
                 cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
-            
         } else if(argument == "--port-source"){
             // set port source flag and number
             try{
                 source_port_number = convert_to_int(parameter);
                 source_flag = true;
                 index++;
-            } catch(exception){
+            } catch(const exception &e){
                 cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
-
         } else if(argument == "--icmp4"){
             // set ICMPv4 flag
             icmp4_flag = true;
@@ -166,14 +164,14 @@ void parse_arguments(int argc, char **argv){
             // set number of packets
             try{
                 number_of_packets = convert_to_int(parameter);
-            }catch(exception){
+                index++;
+            }catch(const exception &e){
                 // TODO: this message as a custom exception, code repeats too much?
                 cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
-
         } else {
-            printf("index %li, %s\n", index, argument);
+            cout << "Index: " << index << " - " << argument << "\n";
             exit(EXIT_FAILURE);
         }
     }
