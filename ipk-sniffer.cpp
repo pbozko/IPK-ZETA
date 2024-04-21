@@ -92,14 +92,18 @@ void parse_arguments(int argc, char **argv){
 
         if(argument == "--help" || argument == "-h"){
             print_help();
+
         } else if(argument == "--interface" || argument == "-i"){
             // set interface
+
         } else if(argument == "--tcp" || argument == "-t"){
             // set TCP flag
             tcp_flag = true;
+
         } else if(argument == "--udp" || argument == "-u"){
             // set UDP flag
             udp_flag = true;
+
         } else if(argument == "--port" || argument == "-p"){
             // set port flag and port number
             try{
@@ -107,44 +111,67 @@ void parse_arguments(int argc, char **argv){
                 port_flag = true;
                 index++;
                 cout << "Port: " << port_number << "\n";
-            } catch(invalid_argument){
+            } catch(exception){
                 cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
+
         } else if(argument == "--port-destination"){
             // set port destination flag and  number
             try{
                 destination_port_number = convert_to_int(parameter);
                 destination_flag = true;
                 index++;
-            } catch(invalid_argument){
+            } catch(exception){
                 cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
+            
         } else if(argument == "--port-source"){
             // set port source flag and number
             try{
                 source_port_number = convert_to_int(parameter);
                 source_flag = true;
                 index++;
-            } catch(invalid_argument){
+            } catch(exception){
                 cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
+
         } else if(argument == "--icmp4"){
             // set ICMPv4 flag
+            icmp4_flag = true;
+
         } else if(argument == "--icmp6"){
             // set ICMPv6 flag
+            icmp6_flag = true;
+
         } else if(argument == "--ndp"){
             // set NDP flag
+            ndp_flag = true;
+
         } else if(argument == "--mld"){
             // set MLD flag
+            mld_flag = true;
+
         } else if(argument == "--arp"){
             // set ARP flag
+            arp_flag = true;
+
         } else if(argument == "--igmp"){
             // set IGMP flag
+            igmp_flag = true;
+
         } else if(argument == "-n"){
             // set number of packets
+            try{
+                number_of_packets = convert_to_int(parameter);
+            }catch(exception){
+                // TODO: this message as a custom exception, code repeats too much?
+                cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
+                exit(EXIT_FAILURE);
+            }
+
         } else {
             printf("index %li, %s\n", index, argument);
             exit(EXIT_FAILURE);
