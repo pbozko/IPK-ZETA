@@ -53,7 +53,22 @@ void print_help(){
 }
 
 void print_interfaces(){
-    printf("%s", "interfaces...\n");
+    char error_buffer[PCAP_ERRBUF_SIZE];
+    pcap_if_t *interface_list;
+
+    if(pcap_findalldevs(&interface_list, error_buffer) < 0){
+        exit_error("Error encountered when obtaining device list.");
+    }
+
+    auto interface = interface_list;
+    unsigned int index = 1;
+    cout << "INTERFACE LIST: \n";
+    while(interface->next != NULL){
+        cout << index << ": " << interface->name << "\n";
+        interface = interface->next;
+        index++;
+    }
+
     exit(EXIT_SUCCESS);
 }
 
@@ -135,12 +150,6 @@ int set_value_int(const string &argument, char **argv, int *index){
 
 
 void parse_arguments(int argc, char **argv){
-    //./ipk-sniffer [-i interface | --interface interface] 
-    //              {-p|--port-source|--port-destination port 
-    //              [--tcp|-t] [--udp|-u]} [--arp] [--ndp] 
-    //              [--icmp4] [--icmp6] [--igmp] [--mld] {-n num}
-    //              [-h|--help]
-
     if(argc == 1 || (argc == 2 && (string(argv[1]) == "-i" || string(argv[1]) == "--interface"))){
         print_interfaces();
     }
@@ -163,7 +172,6 @@ void parse_arguments(int argc, char **argv){
             // TODO: validate interface
             check_argument_repetition(argument, interface_flag);
             try{
-                //parameter = string(argv[index + 1]);
                 interface = string(argv[index + 1]);
                 interface_flag = true;
             }catch(const exception &e){
