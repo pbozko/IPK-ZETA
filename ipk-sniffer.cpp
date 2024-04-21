@@ -79,24 +79,30 @@ void parse_arguments(int argc, char **argv){
     //              [--icmp4] [--icmp6] [--igmp] [--mld] {-n num}
     //              [-h|--help]
 
-    //string argument;
     if(argc == 1 || (argc == 2 && (string(argv[1]) == "-i" || string(argv[1]) == "--interface"))){
         print_interfaces();
     }
 
     // search for help first? is help even part of assignment?
 
+    string argument, parameter;
     for(int index = 1; index < argc; index++){
-        string argument = string(argv[index]);
-        string parameter = string(argv[index + 1]);
+        argument = string(argv[index]);
+        // TODO: parameter out of range
 
         if(argument == "--help" || argument == "-h"){
             print_help();
 
         } else if(argument == "--interface" || argument == "-i"){
             // set interface
-            interface = parameter;
             // TODO: validate interface
+            try{
+                parameter = string(argv[index + 1]);
+                interface = parameter;
+            }catch(const exception &e){
+                cout << argument << " is missing parameter.\n";
+                exit(EXIT_FAILURE);
+            }            
 
         } else if(argument == "--tcp" || argument == "-t"){
             // set TCP flag
@@ -109,31 +115,49 @@ void parse_arguments(int argc, char **argv){
         } else if(argument == "--port" || argument == "-p"){
             // set port flag and port number
             try{
+                try{
+                    parameter = string(argv[index + 1]);
+                } catch(const exception &e){
+                    cout << "'" << argument << "' is missing parameter.\n";
+                    exit(EXIT_FAILURE);
+                }
                 port_number = convert_to_int(parameter);
                 port_flag = true;
                 index++;
             } catch(const exception &e){
-                cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
+                cout << "Invalid '" << argument << "' parameter, could not convert '" << parameter << "' to integer.\n";
                 exit(EXIT_FAILURE);
             }
         } else if(argument == "--port-destination"){
             // set port destination flag and  number
             try{
+                try{
+                    parameter = string(argv[index + 1]);
+                } catch(const exception &e){
+                    cout << "'" << argument << "' is missing parameter.\n";
+                    exit(EXIT_FAILURE);
+                }
                 destination_port_number = convert_to_int(parameter);
                 destination_flag = true;
                 index++;
             } catch(const exception &e){
-                cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
+                cout << "Invalid '" << argument << "' parameter, could not convert '" << parameter << "' to integer.\n";
                 exit(EXIT_FAILURE);
             }
         } else if(argument == "--port-source"){
             // set port source flag and number
             try{
+                try{
+                    parameter = string(argv[index + 1]);
+                } catch(const exception &e){
+                    cout << "'" << argument << "' is missing parameter.\n";
+                    exit(EXIT_FAILURE);
+                }
                 source_port_number = convert_to_int(parameter);
                 source_flag = true;
                 index++;
             } catch(const exception &e){
-                cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
+                cout << "Invalid '" << argument << "' parameter, could not convert '" << parameter << "' to integer.\n";
                 exit(EXIT_FAILURE);
             }
         } else if(argument == "--icmp4"){
@@ -163,6 +187,7 @@ void parse_arguments(int argc, char **argv){
         } else if(argument == "-n"){
             // set number of packets
             try{
+                parameter = string(argv[index + 1]);
                 number_of_packets = convert_to_int(parameter);
                 index++;
             }catch(const exception &e){
@@ -171,7 +196,7 @@ void parse_arguments(int argc, char **argv){
                 exit(EXIT_FAILURE);
             }
         } else {
-            cout << "Index: " << index << " - " << argument << "\n";
+            cout << "Invalid argument at index: " << index << " (" << argument << ")\n";
             exit(EXIT_FAILURE);
         }
     }
