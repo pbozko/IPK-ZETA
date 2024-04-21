@@ -11,6 +11,11 @@ using namespace std;
 #include <string>
 #include <pcap.h>
 
+void exit_error(string error_message){
+    cout << error_message;
+    exit(EXIT_FAILURE);
+}
+
 bool is_numeric(const std::string& str){
     for(char c : str){
         if(!isdigit(c) && c != '-'){
@@ -82,38 +87,52 @@ int number_of_packets = 1;
 
 void check_argument_repetition(string flag_name, bool flag_value){
     if(flag_value){
-        cout << "Argument '" << flag_name << "' is set multiple times.\n";
-        exit(EXIT_FAILURE);
+        exit_error("Argument '" + flag_name + "' is set multiple times.\n");
     }
 }
 
 void evaluate_argument_conflicts(){
     if((port_flag || destination_flag || source_flag) && !tcp_flag && !udp_flag){
-        cout << "Port parameter set but no protocol specified.\n";
-        exit(EXIT_FAILURE);
+        exit_error("Port parameter set but no protocol specified.\n");
     }
     // TODO: find out if this is accurate, probably isnt
     if(destination_flag && source_flag && port_flag){
-        cout << "Redundant port number when source and destination already specified.\n";
-        exit(EXIT_FAILURE);
+        exit_error("Redundant port number when source and destination already specified.\n");
     }
 
     if(port_number < 0 || port_number > 65535){
-        cout << "Port number '" << port_number << "' out of valid range <0-65535>.\n";
-        exit(EXIT_FAILURE);
+        exit_error("Port number '" + to_string(port_number) + "' out of valid range <0-65535>.\n");
     } else if(destination_port_number < 0 || destination_port_number > 65535){
-        cout << "Destination port number '" << destination_port_number << "' out of valid range <0-65535>.\n";
-        exit(EXIT_FAILURE);
+        exit_error("Port number '" + to_string(destination_port_number) + "' out of valid range <0-65535>.\n");
     } else if(source_port_number < 0 || source_port_number > 65535){
-        cout << "Source port number '" << source_port_number << "' out of valid range <0-65535>.\n";
-        exit(EXIT_FAILURE);
+        exit_error("Port number '" + to_string(source_port_number) + "' out of valid range <0-65535>.\n");
     }
 
     if(number_of_packets < 0){
-        cout << "Invalid number of packets '" << number_of_packets << "'.\n";
-        exit(EXIT_FAILURE);
+        exit_error("Invalid number of packets '" + to_string(number_of_packets) + "'.\n");
     }
 }
+
+int set_value_int(const string &argument, char **argv, int *index){
+    string parameter;
+    int value;
+
+    try{
+        parameter = string(argv[*index + 1]);
+    } catch(const exception &e){
+        exit_error("'" + argument + "' is missing parameter.\n");
+    } 
+    try{
+        value = convert_to_int(parameter);
+    } catch(const exception &e){
+        exit_error("Invalid '" + argument + "' parameter, could not convert '" + parameter + "' to integer.\n");
+    }
+
+    (*index)++;
+    return value;
+}
+
+
 
 void parse_arguments(int argc, char **argv){
     //./ipk-sniffer [-i interface | --interface interface] 
@@ -144,12 +163,11 @@ void parse_arguments(int argc, char **argv){
             // TODO: validate interface
             check_argument_repetition(argument, interface_flag);
             try{
-                parameter = string(argv[index + 1]);
-                interface = parameter;
+                //parameter = string(argv[index + 1]);
+                interface = string(argv[index + 1]);
                 interface_flag = true;
             }catch(const exception &e){
-                cout << argument << " is missing parameter.\n";
-                exit(EXIT_FAILURE);
+                exit_error(argument + " is missing parameter.\n");
             }            
 
         } else if(argument == "--tcp" || argument == "-t"){
@@ -165,54 +183,21 @@ void parse_arguments(int argc, char **argv){
         } else if(argument == "--port" || argument == "-p"){
             // set port flag and port number
             check_argument_repetition(argument, port_flag);
-            try{
-                parameter = string(argv[index + 1]);
-            } catch(const exception &e){
-                cout << "'" << argument << "' is missing parameter.\n";
-                exit(EXIT_FAILURE);
-            } 
-            try{
-                port_number = convert_to_int(parameter);
-                port_flag = true;
-                index++;
-            } catch(const exception &e){
-                cout << "Invalid '" << argument << "' parameter, could not convert '" << parameter << "' to integer.\n";
-                exit(EXIT_FAILURE);
-            }
+            port_number = set_value_int(argument, argv, &index);
+            port_flag = true;
+
         } else if(argument == "--port-destination"){
             // set port destination flag and  number
             check_argument_repetition(argument, destination_flag);
-            try{
-                parameter = string(argv[index + 1]);
-            } catch(const exception &e){
-                cout << "'" << argument << "' is missing parameter.\n";
-                exit(EXIT_FAILURE);
-            }
-            try{
-                destination_port_number = convert_to_int(parameter);
-                destination_flag = true;
-                index++;
-            } catch(const exception &e){
-                cout << "Invalid '" << argument << "' parameter, could not convert '" << parameter << "' to integer.\n";
-                exit(EXIT_FAILURE);
-            }
+            destination_port_number = set_value_int(argument, argv, &index);
+            destination_flag = true;
+
         } else if(argument == "--port-source"){
             // set port source flag and number
             check_argument_repetition(argument, source_flag);
-            try{
-                parameter = string(argv[index + 1]);
-            } catch(const exception &e){
-                cout << "'" << argument << "' is missing parameter.\n";
-                exit(EXIT_FAILURE);
-            }
-            try{
-                source_port_number = convert_to_int(parameter);
-                source_flag = true;
-                index++;
-            } catch(const exception &e){
-                cout << "Invalid '" << argument << "' parameter, could not convert '" << parameter << "' to integer.\n";
-                exit(EXIT_FAILURE);
-            }
+            source_port_number = set_value_int(argument, argv, &index);
+            source_flag = true;
+
         } else if(argument == "--icmp4"){
             // set ICMPv4 flag
             check_argument_repetition(argument, icmp4_flag);
@@ -246,18 +231,10 @@ void parse_arguments(int argc, char **argv){
         } else if(argument == "-n"){
             // set number of packets
             check_argument_repetition(argument, packets_flag);
-            try{
-                parameter = string(argv[index + 1]);
-                number_of_packets = convert_to_int(parameter);
-                packets_flag = true;
-                index++;
-            }catch(const exception &e){
-                cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
-                exit(EXIT_FAILURE);
-            }
+            number_of_packets = set_value_int(argument, argv, &index);
+            packets_flag = true;
         } else {
-            cout << "Invalid argument at index " << index << ": '" << argument << "'\n";
-            exit(EXIT_FAILURE);
+            exit_error("Invalid argument at index " + to_string(index) + ": '" + argument + "'\n");
         }
     }
     evaluate_argument_conflicts();
