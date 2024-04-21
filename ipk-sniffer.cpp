@@ -8,6 +8,25 @@
 using namespace std;
 
 #include <iostream>
+#include <string>
+#include <pcap.h>
+
+bool is_numeric(const std::string& str){
+    for(char c : str){
+        if(!isdigit(c)){
+            return false;
+        }
+    }
+    return true;
+}
+
+int convert_to_int(const std::string& str){
+    if(!is_numeric(str)){
+        throw invalid_argument("Non-numeric character found in parameter.\n");
+    }
+
+    return stoi(str);
+}
 
 void print_help(){
     cout << "HELP:\n"
@@ -60,7 +79,7 @@ void parse_arguments(int argc, char **argv){
     //              [--icmp4] [--icmp6] [--igmp] [--mld] {-n num}
     //              -h --help
 
-    string argument;
+    //string argument;
     if(argc == 1 || (argc == 2 && (string(argv[1]) == "-i" || string(argv[1]) == "--interface"))){
         print_interfaces();
     }
@@ -68,7 +87,8 @@ void parse_arguments(int argc, char **argv){
     // search for help first? is help even part of assignment?
 
     for(size_t index = 1; index < argc; index++){
-        argument = string(argv[index]);
+        string argument = string(argv[index]);
+        string parameter = string(argv[index + 1]);
 
         if(argument == "--help" || argument == "-h"){
             print_help();
@@ -82,34 +102,33 @@ void parse_arguments(int argc, char **argv){
             udp_flag = true;
         } else if(argument == "--port" || argument == "-p"){
             // set port flag and port number
-            // TODO: have all port parsing in one if, not spliced
             try{
-                port_number = stoi(argv[index + 1]);
+                port_number = convert_to_int(parameter);
                 port_flag = true;
                 index++;
-                printf("port number: %i\n", port_number);
-            } catch(exception){
-                printf("Invalid --port parameter, could not convert %s to integer.\n", argv[index + 1]);
+                cout << "Port: " << port_number << "\n";
+            } catch(invalid_argument){
+                cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
         } else if(argument == "--port-destination"){
-            // set port destination number
+            // set port destination flag and  number
             try{
-                destination_port_number = stoi(argv[index + 1]);
+                destination_port_number = convert_to_int(parameter);
                 destination_flag = true;
                 index++;
-            } catch(exception){
-                printf("Invalid --port-destination parameter, could not convert %s to integer.\n", argv[index + 1]);
+            } catch(invalid_argument){
+                cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
         } else if(argument == "--port-source"){
-            // set port source number
+            // set port source flag and number
             try{
-                source_port_number = stoi(argv[index + 1]);
+                source_port_number = convert_to_int(parameter);
                 source_flag = true;
                 index++;
-            } catch(exception){
-                printf("Invalid --port-source parameter, could not convert %s to integer.\n", argv[index + 1]);
+            } catch(invalid_argument){
+                cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
         } else if(argument == "--icmp4"){
