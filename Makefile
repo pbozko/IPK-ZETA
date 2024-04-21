@@ -7,7 +7,8 @@ TARGET	= ipk-sniffer
 LIBS 	= -lpcap
 
 all: $(OBJS)
-	$(CC) $(OBJS) -o $(TARGET) $(LIBS)
+	$(CC) $(OBJS) -o $(TARGET) $(LIBS);
+	rm -f $(OBJS)
 
 $(OBJS): $(SOURCE)
 	$(CC) $(CFLAGS) $(SOURCE)
