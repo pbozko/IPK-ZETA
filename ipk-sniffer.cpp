@@ -113,9 +113,6 @@ void evaluate_argument_conflicts(){
         cout << "Invalid number of packets '" << number_of_packets << "'.\n";
         exit(EXIT_FAILURE);
     }
-
-    // TODO: check port number in range
-    // TODO: check number of packets in range
 }
 
 void parse_arguments(int argc, char **argv){
@@ -129,17 +126,20 @@ void parse_arguments(int argc, char **argv){
         print_interfaces();
     }
 
-    // search for help first? is help even part of assignment?
-
     string argument, parameter;
+
+    // search all args for help arg, help overrides other arguments
     for(int index = 1; index < argc; index++){
         argument = string(argv[index]);
-        // TODO: parameter out of range
-
         if(argument == "--help" || argument == "-h"){
             print_help();
+        }
+    }
 
-        } else if(argument == "--interface" || argument == "-i"){
+    for(int index = 1; index < argc; index++){
+        argument = string(argv[index]);
+
+        if(argument == "--interface" || argument == "-i"){
             // set interface
             // TODO: validate interface
             check_argument_repetition(argument, interface_flag);
@@ -252,7 +252,6 @@ void parse_arguments(int argc, char **argv){
                 packets_flag = true;
                 index++;
             }catch(const exception &e){
-                // TODO: this message as a custom exception, code repeats too much?
                 cout << "Invalid " << argument << " parameter, could not convert " << parameter << " to integer.\n";
                 exit(EXIT_FAILURE);
             }
