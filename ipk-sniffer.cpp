@@ -77,7 +77,7 @@ void parse_arguments(int argc, char **argv){
     //              {-p|--port-source|--port-destination port 
     //              [--tcp|-t] [--udp|-u]} [--arp] [--ndp] 
     //              [--icmp4] [--icmp6] [--igmp] [--mld] {-n num}
-    //              -h --help
+    //              [-h|--help]
 
     //string argument;
     if(argc == 1 || (argc == 2 && (string(argv[1]) == "-i" || string(argv[1]) == "--interface"))){
@@ -178,7 +178,18 @@ void parse_arguments(int argc, char **argv){
 }
 
 void evaluate_argument_conflicts(){
+    if((port_flag || destination_flag || source_flag) && !tcp_flag && !udp_flag){
+        cout << "Port parameter set but no protocol specified.\n";
+        exit(EXIT_FAILURE);
+    }
+    // TODO: find out if this is accurate, probably isnt
+    if(destination_flag && source_flag && port_flag){
+        cout << "Redundant port number when source and destination already specified.\n";
+        exit(EXIT_FAILURE);
+    }
 
+    // TODO: check port number in range
+    // TODO: check number of packets in range
 }
 
 int main(int argc, char **argv){
