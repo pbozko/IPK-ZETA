@@ -9,12 +9,26 @@ using namespace std;
 
 #include <iostream>
 #include <string>
+#include <ctype.h>
+
 #include <pcap.h>
+
 #include <chrono>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
 #include <cstring>
+
+#include <net/ethernet.h>
+#include <netinet/ether.h>
+#include <netinet/ip.h>
+#include <netinet/tcp.h>
+#include <netinet/udp.h>
+#include <netinet/ip6.h>
+#include <netinet/ip_icmp.h>
+#include <netinet/icmp6.h>
+#include <netinet/igmp.h>
+#include <netinet/in.h>
 
 /**
  * Global variables
@@ -313,8 +327,9 @@ string set_packet_filter(){
     if(igmp_flag){
         filter_string += "igmp or ";
     }
-
-    filter_string.erase(filter_string.end() - 3, filter_string.end());
+    if(filter_string != ""){
+        filter_string.erase(filter_string.end() - 3, filter_string.end());
+    }
     return filter_string;
 }
 
@@ -330,8 +345,80 @@ string now_rfc3339(){
   return ss.str();
 }
 
-string simplify_ipv6_address(){
-    return "";
+// function imported from ipv6.c networking library, extending address-to-char parsing for IPv6 addresses
+// found at: https://dox.ipxe.org/ipv6_8c_source.html
+char *inet6_ntoa ( const struct in6_addr *in ){
+         static char buf[41]; /* ":xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx" */
+         char *out = buf;
+         char *longest_start = NULL;
+         char *start = NULL;
+         int longest_len = 1;
+         int len = 0;
+         char *dest;
+         unsigned int i;
+         uint16_t value;
+ 
+         /* Format address, keeping track of longest run of zeros */
+         for ( i = 0 ; i < ( sizeof ( in->s6_addr16 ) /
+                             sizeof ( in->s6_addr16[0] ) ) ; i++ ) {
+                 value = ntohs ( in->s6_addr16[i] );
+                 if ( value == 0 ) {
+                         if ( len++ == 0 )
+                                 start = out;
+                         if ( len > longest_len ) {
+                                 longest_start = start;
+                                 longest_len = len;
+                         }
+                 } else {
+                         len = 0;
+                 }
+                 out += sprintf ( out, ":%x", value );
+         }
+ 
+         /* Abbreviate longest run of zeros, if applicable */
+         if ( longest_start ) {
+                 dest = strcpy ( ( longest_start + 1 ),
+                                 ( longest_start + ( 2 * longest_len ) ) );
+                 if ( dest[0] == '\0' )
+                         dest[1] = '\0';
+                 dest[0] = ':';
+         }
+         return ( ( longest_start == buf ) ? buf : ( buf + 1 ) );
+ }
+
+void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char *packet){
+    string timestamp = now_rfc3339();
+
+    struct ether_header *ethernet_header = (struct ether_header *)packet;
+    string mac_source_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_shost);
+    string mac_destination_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_dhost);
+
+    struct ip *ip_header;
+    string ip_source_address;
+    string ip_destination_address;
+    uint8_t ip_protocol;
+
+    struct ip6_hdr *ipv6_header;
+    string ipv6_source_address;
+    string ipv6_destination_address;
+
+    uint16_t ethernet_type = ntohs(ethernet_header->ether_type);
+    switch(ethernet_type){
+        case ETHERTYPE_IP:
+            ip_header = (struct ip *)(packet + sizeof(struct ether_header));
+            ip_source_address = inet_ntoa(*(struct in_addr *)&ip_header->ip_src);
+            ip_destination_address = inet_ntoa(*(struct in_addr *)&ip_header->ip_dst);
+
+            ip_protocol = ip_header->ip_p;
+            break;
+        case ETHERTYPE_IPV6:
+            ipv6_header = (struct ip6_hdr *)(packet + sizeof(struct ether_header));
+            ip_source_address = inet6_ntoa(&ipv6_header->ip6_src);
+            ip_source_address = inet6_ntoa(&ipv6_header->ip6_dst);
+            break;
+    }
+    
+    
 }
 
 int main(int argc, char **argv){
@@ -344,8 +431,7 @@ int main(int argc, char **argv){
 
     string filter_string = set_packet_filter();
     const char *filter = filter_string.c_str();
-    // cout << filter;
-    pcap_t *sniffer = pcap_open_live(interface.c_str(), 65535, 1, 1000, error_buffer);
+    pcap_t *sniffer = pcap_open_live(interface.c_str(), BUFSIZ, 1, 1000, error_buffer); // 1000ms instead of 0 (no timeout) ??
 
     if(sniffer == NULL){
         exit_error("Error opening interface: " + string(error_buffer));
@@ -366,8 +452,9 @@ int main(int argc, char **argv){
     if(pcap_setfilter(sniffer, &packet_filter) < 0){
         exit_error("Unable to apply filter '" + string(filter) + "': " + string(pcap_geterr(sniffer)));
     }
-    
 
+    pcap_loop(sniffer, number_of_packets, handle_packets, NULL);
+    
     pcap_close(sniffer);
 
     return 0;
