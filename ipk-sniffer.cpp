@@ -7,17 +7,23 @@
 
 using namespace std;
 
-// string and time libraries
+// IO libraries
 #include <iostream>
+#include <iomanip>
+
+// string libraries
 #include <string>
 #include <ctype.h>
-#include <csignal>
+#include <sstream>
+#include <cstring>
+
+// time libraries
 #include <chrono>
 #include <ctime>
 #include <sys/time.h>
-#include <iomanip>
-#include <sstream>
-#include <cstring>
+
+// signal library (Ctrl + C clean exit)
+#include <csignal>
 
 // networking libraries
 #include <pcap.h>
@@ -60,16 +66,24 @@ bool igmp_flag = false;
 bool packets_flag = false;
 int number_of_packets = 1;
 
+/**
+ * @brief exits the application unsuccessfully, displaying a specified error message
+*/
 void exit_error(string error_message){
     cerr << error_message << endl;
     exit(EXIT_FAILURE);
 }
 
+/**
+ * @brief exits the application successfully
+*/
 void exit_clean(int signal) {
     exit(EXIT_SUCCESS);
 }
 
-// checks if string has only numeric characters
+/**
+ * @brief checks if every char in string is either numeric or '-' (for negative numbers)
+*/
 bool is_numeric(const string& str){
     for(char c : str){
         if(!isdigit(c) && c != '-'){
@@ -79,7 +93,9 @@ bool is_numeric(const string& str){
     return true;
 }
 
-// converts string to int, checking if its comprised of only numeric characters
+/**
+ * @brief converts string to its integer representation, making use of is_numeric() function
+*/
 int convert_to_int(const string& str){
     if(!is_numeric(str)){
         throw invalid_argument("Non-numeric character found in parameter.\n");
@@ -88,6 +104,9 @@ int convert_to_int(const string& str){
     return stoi(str);
 }
 
+/**
+ * @brief prints --help command to standard output
+*/
 void print_help(){
     cout << "HELP:\n"
             "--interface | -i <interface> - specifies interface, leave empty for interface list.\n"
@@ -107,7 +126,9 @@ void print_help(){
     exit(EXIT_SUCCESS);
 }
 
-// prints list of interfaces obtained by pcap
+/**
+ * @brief prints a list of interfaces found by pcap
+*/
 void print_interfaces(){
     char error_buffer[PCAP_ERRBUF_SIZE];
     pcap_if_t *interface_list;
@@ -128,31 +149,37 @@ void print_interfaces(){
     exit(EXIT_SUCCESS);
 }
 
-// checks if given argument flag has already been set
+/**
+ * @brief checks if given flag has already been set
+ * @param string flag_name Name of flag to be displayed in possible error
+ * @param bool flag_value Value of the flag
+*/
 void check_argument_repetition(string flag_name, bool flag_value){
     if(flag_value){
         exit_error("Argument '" + flag_name + "' is set multiple times.");
     }
 }
 
-// checks for argument flags conflicting
+/**
+ * @brief checks for possible conflicts in flags set by arguments
+*/
 void evaluate_argument_conflicts(){
     // missing interface
     if(!interface_flag){
         exit_error("Missing '--interface' argument (no network interface specififed).");
     }
 
-    // port but no transport layer protocol
+    // --port but no L4 protocol specified
     if((port_flag || destination_flag || source_flag) && !tcp_flag && !udp_flag){
         exit_error("Port parameter set but no protocol specified.");
     }
 
-    // specified and general port at once
+    // specified source/destination port along with --port, making port useless, as it would be rendered as the other specified option
     if(port_flag && (destination_flag || source_flag)){
         exit_error("Redundant port number when source or destination specified.");
     }
 
-    // port out of range
+    // port number out of range
     if(port_number < 0 || port_number > 65535){
         exit_error("Port number '" + to_string(port_number) + "' out of valid range <0-65535>.");
     } else if(destination_port_number < 0 || destination_port_number > 65535){
@@ -167,8 +194,13 @@ void evaluate_argument_conflicts(){
     }
 }
 
-// helper function to clean up code
-// returns int value based on input string, checking for errors
+/**
+ * @brief parses string value to int while also looking for errors, used to clean up code
+ * @param string &argument String value of argument to be parsed into int
+ * @param char **argv List of arguments passed to program, used to look for argument parameter
+ * @param int index Index of current argument, used in argument parsing function (saves a couple lines of code)
+ * @return int String value parsed to int
+*/
 int set_value_int(const string &argument, char **argv, int *index){
     string parameter;
     int value;
@@ -188,15 +220,20 @@ int set_value_int(const string &argument, char **argv, int *index){
     return value;
 }
 
-// function to parse args
+/**
+ * @brief main argument parsing function
+ * @param int argc Number of arguments passed to program
+ * @param char **argv Array of arguments passed to program
+*/
 void parse_arguments(int argc, char **argv){
+    // if no arguments were passed or only argument is --interface, print list of interfaces
     if(argc == 1 || (argc == 2 && (string(argv[1]) == "-i" || string(argv[1]) == "--interface"))){
         print_interfaces();
     }
 
     string argument, parameter;
 
-    // search all args for help arg, help overrides other arguments
+    // all arguments are checked for --help argument for ease of program use
     for(int index = 1; index < argc; index++){
         argument = string(argv[index]);
         if(argument == "--help" || argument == "-h"){
@@ -204,17 +241,22 @@ void parse_arguments(int argc, char **argv){
         }
     }
 
+    // iteration over all arguments
     for(int index = 1; index < argc; index++){
         argument = string(argv[index]);
 
         if(argument == "--interface" || argument == "-i"){
             // set interface
+            // checks for multiple instances of the --interface argument
             check_argument_repetition(argument, interface_flag);
+            // attempt to fetch --interface parameter
             try{
                 interface = string(argv[index + 1]);
+                // save information that --interface argument has been encountered
                 interface_flag = true;
                 index++;
             }catch(const exception &e){
+                // argv out of range
                 exit_error(argument + " is missing parameter.");
             }            
 
@@ -282,17 +324,22 @@ void parse_arguments(int argc, char **argv){
             number_of_packets = set_value_int(argument, argv, &index);
             packets_flag = true;
         } else {
+            // invalid argument case
             exit_error("Invalid argument at index " + to_string(index) + ": '" + argument + "'");
         }
     }
     evaluate_argument_conflicts();
 }
-// filter helper function
+/**
+ * @brief function to generate filter port string to be used in filtering
+*/
 string get_port_string(string port_type, int port_number){
     return " " + port_type + " " + to_string(port_number); 
 }
 
-// filter helper function
+/**
+ * @brief creates and returns protocol filter string based on L4 flags
+*/
 string set_protocol_string(string protocol_name){
     string protocol_string = "";
     
@@ -311,7 +358,10 @@ string set_protocol_string(string protocol_name){
     return protocol_string;
 }
 
-// sets filter string based on flags
+/**
+ * @brief main filter string creation function to be used in pcap filter compiling
+ * @return string Full filter string based on argument flags
+*/
 string set_packet_filter(){
     string filter_string = "";
 
@@ -346,18 +396,28 @@ string set_packet_filter(){
     if(igmp_flag){
         filter_string += "igmp or ";
     }
+
+    // "or" is present at the end of the string in all cases, should be deleted, unless no filter arguments were set
     if(filter_string != ""){
         filter_string.erase(filter_string.end() - 3, filter_string.end());
     }
+
     return filter_string;
 }
 
-std::string timeval_to_rfc3339(const timeval& time_value) {
+/**
+ * @brief converts timeval structure to RFC3339 format
+ * @param timeval time_value Time value structure to be converted
+ * @return string String in RFC3339 format
+*/
+string timeval_to_rfc3339(const timeval& time_value) {
+    // namespace for cleaner code
     using namespace std::chrono;
 
+    // create time point object from timeval seconds and microseconds
     system_clock::time_point time_point = system_clock::from_time_t(time_value.tv_sec) + microseconds(time_value.tv_usec);
 
-    // Extract milliseconds
+    // extract milliseconds from time point object
     auto milli_seconds = duration_cast<milliseconds>(time_point.time_since_epoch()).count() % 1000;
 
     // Convert system_clock time_point to time_t
@@ -410,39 +470,54 @@ char *inet6_ntoa ( const struct in6_addr *in ){
          return ( ( longest_start == buf ) ? buf : ( buf + 1 ) );
  }
 
+/**
+ * @brief function to determine whether a hex value has a printable ASCII character
+*/
 bool is_printable(int hex_value){
     return hex_value >= 0x20 && hex_value <= 0x7E;
 }
 
+/**
+ * @brief prints contents of packet
+ * @param u_char *packet_pointer Pointer to packet body
+ * @param int packet_length Length of captured packet
+*/
 void print_byte_offset(const u_char *packet_pointer, const int packet_length){
+    // buffer array to host ASCII characters before printing, 
     unsigned char ascii_buffer[17];
 
     if(packet_length < 0){
         exit_error("Invalid packet length");
     }
 
-    int last_index = 0;
-    bool not_first = false;
+
+    int last_index = 0; // used when packet_length isnt divisible by 16
+    bool not_first = false; // used to delay first buffer dump
     for(int index = 0; index < packet_length; index++){
         if((index % 16) == 0){
             if(not_first){
+                // dump buffer every 16 values
                 printf("%s\n", ascii_buffer);
             }
+            // byte_offset
             printf("0x%04x: ", index);
         }
 
+        // byte_offset_hexa
         printf("%02x ", packet_pointer[index]);
 
+        // byte_offset_ascii added to ascii buffer
         if(is_printable(packet_pointer[index])){
             ascii_buffer[index % 16] = packet_pointer[index];
         } else{
             ascii_buffer[index % 16] = '.';
         }
-        ascii_buffer[(index % 16) + 1] = '\0';
+        ascii_buffer[(index % 16) + 1] = '\0'; // terminate string / reset for next iteration
         not_first = true;
         last_index = index % 16;
     }
 
+    // print empty spaces for clean output
     for(; last_index < 15; last_index++){
         printf("   ");
     }
@@ -450,6 +525,12 @@ void print_byte_offset(const u_char *packet_pointer, const int packet_length){
     printf("\n\n");
 }
 
+/**
+ * @brief prints packet info
+ * @param pcap_pkthdr *header Pointer to header of packet to be passed to print_byte_offset function
+ * @param u_char *packet Pointer to packet body to be passed to print_byte_offset function
+ * @param rest is self explanatory
+*/
 void print_packet(const struct pcap_pkthdr *header, const u_char *packet, string timestamp, string mac_source_address, string mac_destination_address, 
                 int frame_length, string ip_source_address, string ip_destination_address, string source_port, string destination_port, 
                 string packet_type, string extra_info){
@@ -468,62 +549,90 @@ void print_packet(const struct pcap_pkthdr *header, const u_char *packet, string
     print_byte_offset(packet, header->caplen);
 }
 
+/**
+ * @brief main packet handling function
+ * @param u_char *user Unused, required by pcap_loop() handling callback
+ * @param pcap_pkthdr *header Pointer to header of packet to access its length and timestamp
+ * @param u_char *packet Pointer to packet body, for parsing based on protocol
+*/
 void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char *packet){
+    // timestamp parsing
     string timestamp = timeval_to_rfc3339(header->ts);
+    // packet type initialization
     string packet_type = "";
 
+    // setting ethernet header to the start of packet pointer
     struct ether_header *ethernet_header = (struct ether_header *)packet;
+    // setting srs & dst MAC addresses from ethernet header
     string mac_source_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_shost);
     string mac_destination_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_dhost);
     bpf_u_int32 frame_length = header->len;
 
+    // IP structures
     struct ip *ip_header;
     string ip_source_address;
     string ip_destination_address;
     uint8_t ip_protocol;
 
+    // IPv6 structures
     struct ip6_hdr *ipv6_header;
     string ipv6_source_address;
     string ipv6_destination_address;
     uint8_t ipv6_protocol;
 
+    // TCP structures
     struct tcphdr *tcp_header;
     uint16_t tcp_source_port;
     uint16_t tcp_destination_port;
 
+    // UDP structures
     struct udphdr *udp_header;
     uint16_t udp_source_port;
     uint16_t udp_destination_port;
 
+    // ICMP structures
     struct icmphdr *icmp_header;
     string icmp_type;
 
+    // IGMP structures
     struct igmp *igmp_header;
     struct in_addr igmp_group;
 
+    // ICMPv6 structures
     struct icmp6_hdr *icmp6_header;
     uint8_t icmp6_type;
 
+    // switching based on ethernet type obtained from ethernet header
     uint16_t ethernet_type = ntohs(ethernet_header->ether_type);
     switch(ethernet_type){
+        // case for IPv4
         case ETHERTYPE_IP:
+            // move new header to end of ethernet header
             ip_header = (struct ip *)(packet + sizeof(struct ether_header));
+            // set src & dst IP addresses
             ip_source_address = inet_ntoa(ip_header->ip_src);
             ip_destination_address = inet_ntoa(ip_header->ip_dst);
+            // set packet type
             packet_type = "IP";
 
+            // switch based on IP protocol
             ip_protocol = ip_header->ip_p;
             switch(ip_protocol){
                 case IPPROTO_TCP:
+                    // move new header to end of IP header
                     tcp_header = (struct tcphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
+                    // set TCP src & dst ports
                     tcp_source_port = tcp_header->th_sport;
                     tcp_destination_port = tcp_header->th_dport;
+                    // set packet type
                     packet_type = "TCP";
 
+                    // print packet info and contents
                     print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ip_source_address, ip_destination_address, to_string(tcp_source_port), to_string(tcp_destination_port), packet_type, "");
                     break;
 
                 case IPPROTO_UDP:
+                    // same as TCP
                     udp_header = (struct udphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
                     udp_source_port = udp_header->uh_sport;
                     udp_destination_port = udp_header->uh_dport;
@@ -533,6 +642,8 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
                     break;
 
                 case IPPROTO_ICMP:
+                    // same, without obtaining port values, with obtaining ICMP type represented by an integer
+                    // parsing of this type value is unfortunately not implemented
                     icmp_header = (struct icmphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
                     icmp_type = to_string(icmp_header->type);
                     packet_type = "ICMPv4";
@@ -541,6 +652,7 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
                     break;
 
                 case IPPROTO_IGMP:
+                    // same, without port values, with obtaining IGMP group IP address
                     igmp_header = (struct igmp *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
                     igmp_group = igmp_header->igmp_group;
                     igmp_group.s_addr = igmp_header->igmp_group.s_addr;
@@ -549,21 +661,28 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
                     print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ip_source_address, ip_destination_address, "", "", packet_type, inet_ntoa(igmp_group));
                     break;
 
+                // default case for other protocols
                 default:
                     print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ip_source_address, ip_destination_address, "", "", packet_type, "");
                     break;
             }
             break;
 
+        // case for IPv6
         case ETHERTYPE_IPV6:
+            // move new header to end of ethernet header
             ipv6_header = (struct ip6_hdr *)(packet + sizeof(struct ether_header));
+            // set src & dst IPv6 addresses
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_src);
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_dst);
+            // set packet type
             packet_type = "IPv6";
 
-            ipv6_protocol = ipv6_header->ip6_ctlun.ip6_un1.ip6_un1_nxt;
+            // switch based on IPv6 protocol
+            ipv6_protocol = ipv6_header->ip6_ctlun.ip6_un1.ip6_un1_nxt; // IPv6 protocol is in next header of IPv6 header
             switch(ipv6_protocol){
                 case IPPROTO_TCP:
+                    // same as IPv4
                     tcp_header = (struct tcphdr *)(packet + sizeof(struct ip6_hdr));
                     tcp_source_port = tcp_header->th_sport;
                     tcp_destination_port = tcp_header->th_dport;
@@ -573,6 +692,7 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
                     break;
 
                 case IPPROTO_UDP:
+                    // sme as IPv4
                     udp_header = (struct udphdr *)(packet + sizeof(struct ip6_hdr));
                     udp_source_port = udp_header->uh_sport;
                     udp_destination_port = udp_header->uh_dport;
@@ -585,7 +705,7 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
                     icmp6_header = (struct icmp6_hdr *)(packet + sizeof(struct ip6_hdr));
                     icmp6_type = icmp6_header->icmp6_type;
                     packet_type = "ICMPv6";
-                    // unnecessary complication
+                    // switch based on ICMPv6 type for more accurate display information 
                     switch(icmp6_type){
                         case ICMP6_ECHO_REQUEST:
                             packet_type = "ICMPv6 ECHO REQUEST";
@@ -620,22 +740,27 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
                             break;
 
                         default:
+                            // leave packet type as ICMPv6
                             break;
                     }
+                    // print ICMPv6 packet with proper packet type
                     print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ipv6_source_address, ipv6_destination_address, "", "", packet_type, "");
                     break;
                 
+                // default case for other protocols
                 default:
                     print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ipv6_source_address, ipv6_destination_address, "", "", packet_type, "");
                     break;
             }
             break;
 
+        // case for ARP
         case ETHERTYPE_ARP:
             packet_type = "ARP";
             print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, "", "", "", "", packet_type, "");
             break;
 
+        // default case for other protocols
         default:
             packet_type = "UNKNOWN";
             print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, "", "", "", "", packet_type, "");
@@ -643,43 +768,63 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
     }
 } 
 
+/**
+ * @brief main 
+ * @param int argc Number of passed arguments
+ * @param char **argv Array of passed arguments
+*/
 int main(int argc, char **argv){
+    // parses passed arguments, setting argument flags
     parse_arguments(argc, argv);
 
+    // listens for Ctrl + C, exit clean if encountered
     signal(SIGINT, exit_clean);
 
-    char error_buffer[PCAP_ERRBUF_SIZE];
+    char error_buffer[PCAP_ERRBUF_SIZE]; // pcap error message buffer
     bpf_u_int32 net = 0;
     bpf_u_int32 mask = 0;
-    struct bpf_program packet_filter;
+    struct bpf_program packet_filter; // structure to be used for packet filtering
 
+    // obtains filter string
     string filter_string = set_packet_filter();
+    // converts filter string to char*
     const char *filter = filter_string.c_str();
-    pcap_t *sniffer = pcap_open_live(interface.c_str(), BUFSIZ, 1, 1000, error_buffer); // 1000ms instead of 0 (no timeout) ??
-
+    // opens sniffing session on device specified by --interface, in promiscuous mode, with 1000ms timeout
+    pcap_t *sniffer = pcap_open_live(interface.c_str(), BUFSIZ, 1, 1000, error_buffer);
     if(sniffer == NULL){
         exit_error("Error opening interface: " + string(error_buffer));
     }
 
+    // checks if sniffing device is of ethernet type
     if(pcap_datalink(sniffer) != DLT_EN10MB && pcap_datalink(sniffer) != DLT_EN3MB){
         exit_error("Specified interface is not an ethernet device.");
     }
 
+    // fetches netmask from interface
     if(pcap_lookupnet(interface.c_str(), &net, &mask, error_buffer) < 0){
         exit_error("Unable to fetch netmask from interface '" + interface + "':" + string(error_buffer));
     }
     
+    // compiles packet filter to packet filter structure
     if(pcap_compile(sniffer, &packet_filter, filter, 0, mask) < 0){
         exit_error("Unable to parse filter '" + string(filter) + "': " + string(pcap_geterr(sniffer)));
     }
 
+    // applies packet filter to sniffer
     if(pcap_setfilter(sniffer, &packet_filter) < 0){
         exit_error("Unable to apply filter '" + string(filter) + "': " + string(pcap_geterr(sniffer)));
     }
 
+    /**
+     * @brief sniffs packets
+     * @param int number_of_packets Number of packets to be sniffed specified by -n argument
+     * @param function handle_packets Callback to packet handling function
+     * @param NULL Unused user information
+    */
     pcap_loop(sniffer, number_of_packets, handle_packets, NULL);
     
+    // close sniffing session
     pcap_close(sniffer);
-
+    
     return 0;
 }
