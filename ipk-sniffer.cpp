@@ -10,11 +10,13 @@ using namespace std;
 #include <iostream>
 #include <string>
 #include <ctype.h>
+#include <csignal>
 
 #include <pcap.h>
 
 #include <chrono>
 #include <ctime>
+#include <sys/time.h>
 #include <iomanip>
 #include <sstream>
 #include <cstring>
@@ -61,6 +63,10 @@ int number_of_packets = 1;
 void exit_error(string error_message){
     cerr << error_message << endl;
     exit(EXIT_FAILURE);
+}
+
+void exit_clean(int signal) {
+    exit(EXIT_SUCCESS);
 }
 
 bool is_numeric(const string& str){
@@ -331,14 +337,20 @@ string set_packet_filter(){
     return filter_string;
 }
 
-// taken from https://stackoverflow.com/questions/54325137/c-rfc3339-timestamp-with-milliseconds-using-stdchrono
-string now_rfc3339(){
-    const auto now = chrono::system_clock::now();
-    const auto millis = chrono::duration_cast<chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
-    const auto c_now = chrono::system_clock::to_time_t(now);
+std::string timeval_to_rfc3339(const timeval& time_value) {
+    using namespace std::chrono;
 
+    system_clock::time_point time_point = system_clock::from_time_t(time_value.tv_sec) + microseconds(time_value.tv_usec);
+
+    // Extract milliseconds
+    auto milli_seconds = duration_cast<milliseconds>(time_point.time_since_epoch()).count() % 1000;
+
+    // Convert system_clock time_point to time_t
+    time_t c_now = system_clock::to_time_t(time_point);
+
+    // Format RFC 3339 timestamp
     stringstream ss;
-    ss << put_time(gmtime(&c_now), "%FT%T") << '.' << setfill('0') << setw(3) << millis << "+01:00";
+    ss << put_time(gmtime(&c_now), "%FT%T") << '.' << setfill('0') << setw(3) << milli_seconds << 'Z';
     return ss.str();
 }
 
@@ -389,9 +401,8 @@ bool is_printable(int hex_value){
 
 void print_byte_offset(const u_char *packet_pointer, const int packet_length){
     unsigned char ascii_buffer[17];
-    //const unsigned char *pc = (const unsigned char *)packet_pointer;
 
-    if(packet_length <= 0){
+    if(packet_length < 0){
         exit_error("Invalid packet length");
     }
 
@@ -416,22 +427,41 @@ void print_byte_offset(const u_char *packet_pointer, const int packet_length){
         not_first = true;
         last_index = index % 16;
     }
-    if(last_index > 0){
-        for(; last_index < 16; last_index++){
+
+    for(; last_index < 15; last_index++){
         printf("   ");
-        }
-        printf(" %s\n", ascii_buffer);
     }
+    printf("%s\n", ascii_buffer);
+    printf("\n\n");
+}
+
+void print_packet(const struct pcap_pkthdr *header, const u_char *packet, string timestamp, string mac_source_address, string mac_destination_address, 
+                int frame_length, string ip_source_address, string ip_destination_address, string source_port, string destination_port, 
+                string packet_type, string extra_info){
+    cout << "timestamp: " << timestamp.data() << endl;
+    cout << "src MAC: "<< mac_source_address << endl;
+    cout << "dst MAC: "<< mac_destination_address << endl;
+    cout << "frame length: " << frame_length << endl;
+    cout << "src IP: " << ip_source_address << endl;
+    cout << "dst IP: " << ip_destination_address << endl;
+    cout << "src port: " << source_port << endl;
+    cout << "dst port: " << destination_port << endl;
+    cout << "packet type: " << packet_type << endl;
+    if(extra_info != "")
+        cout << "extra packet info: " << extra_info << endl;
+    cout << endl;
+    print_byte_offset(packet, header->caplen);
 }
 
 void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char *packet){
-    cout << "packet\n";
-    string timestamp = now_rfc3339();
+    cout << "Packet:\n";
+    string timestamp = timeval_to_rfc3339(header->ts);
+    string packet_type = "";
 
     struct ether_header *ethernet_header = (struct ether_header *)packet;
-    string mac_source_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_shost); // shouldnt be string
+    string mac_source_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_shost);
     string mac_destination_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_dhost);
-    bpf_u_int32 frame_length = header->caplen;
+    bpf_u_int32 frame_length = header->len;
 
     struct ip *ip_header;
     string ip_source_address;
@@ -452,6 +482,7 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
     uint16_t udp_destination_port;
 
     struct icmphdr *icmp_header;
+    string icmp_type;
 
     struct igmp *igmp_header;
     struct in_addr igmp_group;
@@ -459,9 +490,7 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
     struct icmp6_hdr *icmp6_header;
     uint8_t icmp6_type;
 
-    struct arphdr *arp_header;
-
-    // TODO: proper timestamp, hexdumping (whole packet or just payload?), packet switching, ctrlc clean exit, frame length
+    // TODO: ctrlc clean exit
 
     uint16_t ethernet_type = ntohs(ethernet_header->ether_type);
     switch(ethernet_type){
@@ -469,103 +498,138 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
             ip_header = (struct ip *)(packet + sizeof(struct ether_header));
             ip_source_address = inet_ntoa(ip_header->ip_src);
             ip_destination_address = inet_ntoa(ip_header->ip_dst);
-            ip_protocol = ip_header->ip_p;
+            packet_type = "IP";
 
+            ip_protocol = ip_header->ip_p;
             switch(ip_protocol){
                 case IPPROTO_TCP:
                     tcp_header = (struct tcphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
                     tcp_source_port = tcp_header->th_sport;
                     tcp_destination_port = tcp_header->th_dport;
+                    packet_type = "TCP";
+
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ip_source_address, ip_destination_address, to_string(tcp_source_port), to_string(tcp_destination_port), packet_type, "");
                     break;
 
                 case IPPROTO_UDP:
                     udp_header = (struct udphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
                     udp_source_port = udp_header->uh_sport;
                     udp_destination_port = udp_header->uh_dport;
+                    packet_type = "UDP";
+
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ip_source_address, ip_destination_address, to_string(udp_source_port), to_string(udp_destination_port), packet_type, "");
                     break;
 
                 case IPPROTO_ICMP:
                     icmp_header = (struct icmphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
-                    print_byte_offset(packet, header->len);
-                    break;
+                    icmp_type = to_string(icmp_header->type);
+                    packet_type = "ICMPv4";
 
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ip_source_address, ip_destination_address, "", "", packet_type, icmp_type);
+                    break;
 
                 case IPPROTO_IGMP:
                     igmp_header = (struct igmp *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
+                    igmp_group = igmp_header->igmp_group;
                     igmp_group.s_addr = igmp_header->igmp_group.s_addr;
+                    packet_type = "IGMP";
+
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ip_source_address, ip_destination_address, "", "", packet_type, inet_ntoa(igmp_group));
                     break;
 
                 default:
-                    // TODO: error?
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ip_source_address, ip_destination_address, "", "", packet_type, "");
                     break;
             }
-
-            //cout << "timestamp: " << timestamp.data() << endl;
-            //cout << "src MAC: "<< mac_source_address << endl;
-            //cout << "dst MAC: "<< mac_destination_address << endl;
-            //cout << "frame length: " << frame_length << endl;
-            //cout << "src IP: " << ip_source_address << endl;
-            //cout << "dst IP: " << ip_destination_address << endl;
-            //cout << "protocol: " << ip_protocol << endl;
-            //cout << endl;
             break;
 
         case ETHERTYPE_IPV6:
             ipv6_header = (struct ip6_hdr *)(packet + sizeof(struct ether_header));
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_src);
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_dst);
+            packet_type = "IPv6";
+
             ipv6_protocol = ipv6_header->ip6_ctlun.ip6_un1.ip6_un1_nxt;
             switch(ipv6_protocol){
                 case IPPROTO_TCP:
                     tcp_header = (struct tcphdr *)(packet + sizeof(struct ip6_hdr));
                     tcp_source_port = tcp_header->th_sport;
                     tcp_destination_port = tcp_header->th_dport;
+                    packet_type = "TCPv6";
+
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ipv6_source_address, ipv6_destination_address, to_string(tcp_source_port), to_string(tcp_destination_port), packet_type, "");
                     break;
 
                 case IPPROTO_UDP:
                     udp_header = (struct udphdr *)(packet + sizeof(struct ip6_hdr));
                     udp_source_port = udp_header->uh_sport;
                     udp_destination_port = udp_header->uh_dport;
+                    packet_type = "UDPv6";
+
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ipv6_source_address, ipv6_destination_address, to_string(udp_source_port), to_string(udp_destination_port), packet_type, "");
                     break;
 
                 case IPPROTO_ICMPV6:
                     icmp6_header = (struct icmp6_hdr *)(packet + sizeof(struct ip6_hdr));
                     icmp6_type = icmp6_header->icmp6_type;
-                    // TODO might not be necessary
+                    packet_type = "ICMPv6";
+                    // unnecessary complication
                     switch(icmp6_type){
                         case ICMP6_ECHO_REQUEST:
+                            packet_type = "ICMPv6 ECHO REQUEST";
+                            break;
                         case ICMP6_ECHO_REPLY:
+                            packet_type = "ICMPv6 ECHO REPLY";
                             break;
 
                         case MLD_LISTENER_QUERY:
+                            packet_type = "MLD LISTENER QUERY";
+                            break;
                         case MLD_LISTENER_REPORT:
+                            packet_type = "MLD LISTENER REPORT";
+                                break;
                         case MLD_LISTENER_REDUCTION:
                             break;
 
                         case ND_ROUTER_SOLICIT:
+                            packet_type = "ND ROUTER SOLICIT";
+                                break;
                         case ND_ROUTER_ADVERT:
+                            packet_type = "ND ROUTER ADVERT";
+                                break;
                         case ND_NEIGHBOR_SOLICIT:
+                            packet_type = "ND NEIGHBOR SOLICIT";
+                                break;
                         case ND_NEIGHBOR_ADVERT:
+                            packet_type = "ND NEIGHBOR ADVERT";
+                                break;
                         case ND_REDIRECT:
+                            packet_type = "ND REDIRECT";
                             break;
 
                         default:
                             break;
                     }
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ipv6_source_address, ipv6_destination_address, "", "", packet_type, "");
                     break;
                 
                 default:
+                    print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, ipv6_source_address, ipv6_destination_address, "", "", packet_type, "");
                     break;
             }
             break;
 
         case ETHERTYPE_ARP:
+            packet_type = "ARP";
+            print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, "", "", "", "", packet_type, "");
             break;
     }
 } 
 
 int main(int argc, char **argv){
     parse_arguments(argc, argv);
+
+    signal(SIGINT, exit_clean);
 
     char error_buffer[PCAP_ERRBUF_SIZE];
     bpf_u_int32 net = 0;
