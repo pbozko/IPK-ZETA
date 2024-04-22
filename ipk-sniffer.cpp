@@ -311,7 +311,7 @@ string set_packet_filter(){
     }
 
     if(ndp_flag){
-        filter_string += "icmp6[0] = 135 or icmp6[0] = 136 or ";
+        filter_string += "icmp6[0] = 133 or icmp6[0] = 134 or icmp6[0] = 135 or icmp6[0] = 136 or icmp6[0] = 137 or";
     }
 
     if(mld_flag){
@@ -383,12 +383,59 @@ char *inet6_ntoa ( const struct in6_addr *in ){
          return ( ( longest_start == buf ) ? buf : ( buf + 1 ) );
  }
 
+bool is_printable(int hex_value){
+    return hex_value >= 0x20 && hex_value <= 0x7E;
+}
+
+void print_byte_offset(const u_char *packet_pointer, const int packet_length){
+    unsigned char ascii_buffer[17];
+    //const unsigned char *pc = (const unsigned char *)packet_pointer;
+
+    if(packet_length <= 0){
+        exit_error("Invalid packet length");
+    }
+
+    int last_index = 0;
+    bool not_first = false;
+    for(int index = 0; index < packet_length; index++){
+        if((index % 16) == 0){
+            if(not_first){
+                printf(" %s\n", ascii_buffer);
+            }
+            printf("0x%04x: ", index);
+        }
+
+        printf(" %02x", packet_pointer[index]);
+
+        if(is_printable(packet_pointer[index])){
+            ascii_buffer[index % 16] = packet_pointer[index];
+        } else{
+            ascii_buffer[index % 16] = '.';
+        }
+        ascii_buffer[(index % 16) + 1] = '\0';
+        not_first = true;
+        last_index = index;
+    }
+    if(last_index > 0){
+        for(; last_index < 16; last_index++){
+        printf("   ");
+        }
+        printf(" %s\n", ascii_buffer);
+    }
+    
+    //while((index % 16) != 0){
+    //    printf("   ");
+    //    i++;
+    //}
+    // vypise finalny ASCII buffer
+}
+
 void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char *packet){
     cout << "packet\n";
     string timestamp = now_rfc3339();
 
     struct ether_header *ethernet_header = (struct ether_header *)packet;
-    string mac_source_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_shost);
+    string mac_source_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_shost); // shouldnt be string
     string mac_destination_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_dhost);
     bpf_u_int32 frame_length = header->caplen;
 
@@ -416,6 +463,8 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
     struct in_addr igmp_group;
 
     struct icmp6_hdr *icmp6_header;
+    uint8_t icmp6_type;
+
     struct arphdr *arp_header;
 
     // TODO: proper timestamp, hexdumping (whole packet or just payload?), packet switching, ctrlc clean exit, frame length
@@ -472,17 +521,50 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_dst);
             ipv6_protocol = ipv6_header->ip6_ctlun.ip6_un1.ip6_un1_nxt;
             switch(ipv6_protocol){
+                case IPPROTO_TCP:
+                    tcp_header = (struct tcphdr *)(packet + sizeof(struct ip6_hdr));
+                    tcp_source_port = tcp_header->th_sport;
+                    tcp_destination_port = tcp_header->th_dport;
+                    break;
+
+                case IPPROTO_UDP:
+                    udp_header = (struct udphdr *)(packet + sizeof(struct ip6_hdr));
+                    udp_source_port = udp_header->uh_sport;
+                    udp_destination_port = udp_header->uh_dport;
+                    break;
+
+                case IPPROTO_ICMPV6:
+                    icmp6_header = (struct icmp6_hdr *)(packet + sizeof(struct ip6_hdr));
+                    icmp6_type = icmp6_header->icmp6_type;
+                    // TODO might not be necessary
+                    switch(icmp6_type){
+                        case ICMP6_ECHO_REQUEST:
+                        case ICMP6_ECHO_REPLY:
+                            break;
+
+                        case MLD_LISTENER_QUERY:
+                        case MLD_LISTENER_REPORT:
+                        case MLD_LISTENER_REDUCTION:
+                            break;
+
+                        case ND_ROUTER_SOLICIT:
+                        case ND_ROUTER_ADVERT:
+                        case ND_NEIGHBOR_SOLICIT:
+                        case ND_NEIGHBOR_ADVERT:
+                        case ND_REDIRECT:
+                            break;
+
+                        default:
+                            break;
+                    }
+                    break;
+                
                 default:
                     break;
             }
             break;
 
         case ETHERTYPE_ARP:
-            // cout << timestamp << endl;
-            // cout << "src MAC: "<< mac_source_address << endl;
-            // cout << "dst MAC: "<< mac_destination_address << endl;
-            // cout << "frame length: " << header->len << endl;
-            // cout << endl;
             break;
     }
 } 
