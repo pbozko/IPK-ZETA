@@ -406,15 +406,19 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
     switch(ethernet_type){
         case ETHERTYPE_IP:
             ip_header = (struct ip *)(packet + sizeof(struct ether_header));
-            ip_source_address = inet_ntoa(*(struct in_addr *)&ip_header->ip_src);
-            ip_destination_address = inet_ntoa(*(struct in_addr *)&ip_header->ip_dst);
-
+            ip_source_address = inet_ntoa(ip_header->ip_src); // inet_ntoa(*(struct in_addr *)&ip_header->ip_src); ??
+            ip_destination_address = inet_ntoa(ip_header->ip_dst);
             ip_protocol = ip_header->ip_p;
             break;
+
         case ETHERTYPE_IPV6:
             ipv6_header = (struct ip6_hdr *)(packet + sizeof(struct ether_header));
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_src);
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_dst);
+            break;
+
+        case ETHERTYPE_ARP:
+            
             break;
     }
     
