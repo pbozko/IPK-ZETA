@@ -454,7 +454,6 @@ void print_packet(const struct pcap_pkthdr *header, const u_char *packet, string
 }
 
 void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char *packet){
-    cout << "Packet:\n";
     string timestamp = timeval_to_rfc3339(header->ts);
     string packet_type = "";
 
@@ -489,8 +488,6 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
 
     struct icmp6_hdr *icmp6_header;
     uint8_t icmp6_type;
-
-    // TODO: ctrlc clean exit
 
     uint16_t ethernet_type = ntohs(ethernet_header->ether_type);
     switch(ethernet_type){
@@ -621,6 +618,11 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
 
         case ETHERTYPE_ARP:
             packet_type = "ARP";
+            print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, "", "", "", "", packet_type, "");
+            break;
+
+        default:
+            packet_type = "UNKNOWN";
             print_packet(header, packet, timestamp, mac_source_address, mac_destination_address, frame_length, "", "", "", "", packet_type, "");
             break;
     }
