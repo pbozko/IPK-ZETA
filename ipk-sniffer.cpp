@@ -7,13 +7,11 @@
 
 using namespace std;
 
+// string and time libraries
 #include <iostream>
 #include <string>
 #include <ctype.h>
 #include <csignal>
-
-#include <pcap.h>
-
 #include <chrono>
 #include <ctime>
 #include <sys/time.h>
@@ -21,6 +19,8 @@ using namespace std;
 #include <sstream>
 #include <cstring>
 
+// networking libraries
+#include <pcap.h>
 #include <net/ethernet.h>
 #include <netinet/ether.h>
 #include <netinet/ip.h>
@@ -69,6 +69,7 @@ void exit_clean(int signal) {
     exit(EXIT_SUCCESS);
 }
 
+// checks if string has only numeric characters
 bool is_numeric(const string& str){
     for(char c : str){
         if(!isdigit(c) && c != '-'){
@@ -78,6 +79,7 @@ bool is_numeric(const string& str){
     return true;
 }
 
+// converts string to int, checking if its comprised of only numeric characters
 int convert_to_int(const string& str){
     if(!is_numeric(str)){
         throw invalid_argument("Non-numeric character found in parameter.\n");
@@ -105,6 +107,7 @@ void print_help(){
     exit(EXIT_SUCCESS);
 }
 
+// prints list of interfaces obtained by pcap
 void print_interfaces(){
     char error_buffer[PCAP_ERRBUF_SIZE];
     pcap_if_t *interface_list;
@@ -125,25 +128,31 @@ void print_interfaces(){
     exit(EXIT_SUCCESS);
 }
 
+// checks if given argument flag has already been set
 void check_argument_repetition(string flag_name, bool flag_value){
     if(flag_value){
         exit_error("Argument '" + flag_name + "' is set multiple times.");
     }
 }
 
+// checks for argument flags conflicting
 void evaluate_argument_conflicts(){
+    // missing interface
     if(!interface_flag){
         exit_error("Missing '--interface' argument (no network interface specififed).");
     }
 
+    // port but no transport layer protocol
     if((port_flag || destination_flag || source_flag) && !tcp_flag && !udp_flag){
         exit_error("Port parameter set but no protocol specified.");
     }
 
+    // specified and general port at once
     if(port_flag && (destination_flag || source_flag)){
         exit_error("Redundant port number when source or destination specified.");
     }
 
+    // port out of range
     if(port_number < 0 || port_number > 65535){
         exit_error("Port number '" + to_string(port_number) + "' out of valid range <0-65535>.");
     } else if(destination_port_number < 0 || destination_port_number > 65535){
@@ -152,11 +161,14 @@ void evaluate_argument_conflicts(){
         exit_error("Port number '" + to_string(source_port_number) + "' out of valid range <0-65535>.");
     }
 
+    // invalid number of packets
     if(number_of_packets < 0){
         exit_error("Invalid number of packets '" + to_string(number_of_packets) + "'.");
     }
 }
 
+// helper function to clean up code
+// returns int value based on input string, checking for errors
 int set_value_int(const string &argument, char **argv, int *index){
     string parameter;
     int value;
@@ -176,6 +188,7 @@ int set_value_int(const string &argument, char **argv, int *index){
     return value;
 }
 
+// function to parse args
 void parse_arguments(int argc, char **argv){
     if(argc == 1 || (argc == 2 && (string(argv[1]) == "-i" || string(argv[1]) == "--interface"))){
         print_interfaces();
@@ -274,11 +287,12 @@ void parse_arguments(int argc, char **argv){
     }
     evaluate_argument_conflicts();
 }
-
+// filter helper function
 string get_port_string(string port_type, int port_number){
     return " " + port_type + " " + to_string(port_number); 
 }
 
+// filter helper function
 string set_protocol_string(string protocol_name){
     string protocol_string = "";
     
@@ -297,6 +311,7 @@ string set_protocol_string(string protocol_name){
     return protocol_string;
 }
 
+// sets filter string based on flags
 string set_packet_filter(){
     string filter_string = "";
 
