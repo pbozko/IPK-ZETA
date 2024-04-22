@@ -45,7 +45,7 @@ bool packets_flag = false;
 int number_of_packets = 1;
 
 void exit_error(string error_message){
-    cout << error_message;
+    cerr << error_message << endl;
     exit(EXIT_FAILURE);
 }
 
@@ -95,9 +95,9 @@ void print_interfaces(){
 
     auto interface = interface_list;
     unsigned int index = 1;
-    cout << "INTERFACE LIST: \n";
+    cout << "INTERFACE LIST:" << endl;
     while(interface->next != NULL){
-        cout << index << ": " << interface->name << "\n";
+        cout << index << ": " << interface->name << endl;
         interface = interface->next;
         index++;
     }
@@ -107,34 +107,34 @@ void print_interfaces(){
 
 void check_argument_repetition(string flag_name, bool flag_value){
     if(flag_value){
-        exit_error("Argument '" + flag_name + "' is set multiple times.\n");
+        exit_error("Argument '" + flag_name + "' is set multiple times.");
     }
 }
 
 void evaluate_argument_conflicts(){
     if(!interface_flag){
-        exit_error("Missing '--interface' argument (no network interface specififed).\n");
+        exit_error("Missing '--interface' argument (no network interface specififed).");
     }
 
     if((port_flag || destination_flag || source_flag) && !tcp_flag && !udp_flag){
-        exit_error("Port parameter set but no protocol specified.\n");
+        exit_error("Port parameter set but no protocol specified.");
     }
 
     // TODO: find out if this is accurate, probably isnt
     if(port_flag && (destination_flag || source_flag)){
-        exit_error("Redundant port number when source or destination specified.\n");
+        exit_error("Redundant port number when source or destination specified.");
     }
 
     if(port_number < 0 || port_number > 65535){
-        exit_error("Port number '" + to_string(port_number) + "' out of valid range <0-65535>.\n");
+        exit_error("Port number '" + to_string(port_number) + "' out of valid range <0-65535>.");
     } else if(destination_port_number < 0 || destination_port_number > 65535){
-        exit_error("Port number '" + to_string(destination_port_number) + "' out of valid range <0-65535>.\n");
+        exit_error("Port number '" + to_string(destination_port_number) + "' out of valid range <0-65535>.");
     } else if(source_port_number < 0 || source_port_number > 65535){
-        exit_error("Port number '" + to_string(source_port_number) + "' out of valid range <0-65535>.\n");
+        exit_error("Port number '" + to_string(source_port_number) + "' out of valid range <0-65535>.");
     }
 
     if(number_of_packets < 0){
-        exit_error("Invalid number of packets '" + to_string(number_of_packets) + "'.\n");
+        exit_error("Invalid number of packets '" + to_string(number_of_packets) + "'.");
     }
 }
 
@@ -145,12 +145,12 @@ int set_value_int(const string &argument, char **argv, int *index){
     try{
         parameter = string(argv[*index + 1]);
     } catch(const exception &e){
-        exit_error("'" + argument + "' is missing parameter.\n");
+        exit_error("'" + argument + "' is missing parameter.");
     } 
     try{
         value = convert_to_int(parameter);
     } catch(const exception &e){
-        exit_error("Invalid '" + argument + "' parameter, could not convert '" + parameter + "' to integer.\n");
+        exit_error("Invalid '" + argument + "' parameter, could not convert '" + parameter + "' to integer.");
     }
 
     (*index)++;
@@ -184,7 +184,7 @@ void parse_arguments(int argc, char **argv){
                 interface_flag = true;
                 index++;
             }catch(const exception &e){
-                exit_error(argument + " is missing parameter.\n");
+                exit_error(argument + " is missing parameter.");
             }            
 
         } else if(argument == "--tcp" || argument == "-t"){
@@ -251,7 +251,7 @@ void parse_arguments(int argc, char **argv){
             number_of_packets = set_value_int(argument, argv, &index);
             packets_flag = true;
         } else {
-            exit_error("Invalid argument at index " + to_string(index) + ": '" + argument + "'\n");
+            exit_error("Invalid argument at index " + to_string(index) + ": '" + argument + "'");
         }
     }
     evaluate_argument_conflicts();
@@ -336,39 +336,16 @@ string simplify_ipv6_address(){
 
 int main(int argc, char **argv){
     parse_arguments(argc, argv);
+
     string filter = set_packet_filter();
 
-    char errbuf[PCAP_ERRBUF_SIZE];
-
-    // Open the network interface for sniffing
-    pcap_t* device = pcap_open_live("eth0", BUFSIZ, 1, 1000, errbuf);
-    if (device == NULL) {
-        std::cerr << "Error opening interface: " << errbuf << std::endl;
-        return 1;
+    char error_buffer[PCAP_ERRBUF_SIZE];
+    pcap_t *sniffer = pcap_open_live(interface.c_str(), 65535, 1, 1000, error_buffer);
+    if(sniffer == NULL){
+        exit_error("Error opening interface: " + string(error_buffer));
     }
 
-    // Set promiscuous mode (optional)
-    if (pcap_set_promisc(device, 1) != 0) {
-        std::cerr << "Error setting promiscuous mode" << std::endl;
-        return 1;
-    }
-
-    // Set packet filter (optional)
-    struct bpf_program fp;
-    if (pcap_compile(device, &fp, "tcp", 0, PCAP_NETMASK_UNKNOWN) == -1) {
-        std::cerr << "Error compiling filter expression" << std::endl;
-        return 1;
-    }
-    if (pcap_setfilter(device, &fp) == -1) {
-        std::cerr << "Error setting packet filter" << std::endl;
-        return 1;
-    }
-
-    // Start capturing packets
-    //pcap_loop(handle, -1, packet_handler, NULL);
-
-    // Close the handle when done
-    pcap_close(device);
+    pcap_close(sniffer);
 
     return 0;
 }
