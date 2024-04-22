@@ -400,12 +400,12 @@ void print_byte_offset(const u_char *packet_pointer, const int packet_length){
     for(int index = 0; index < packet_length; index++){
         if((index % 16) == 0){
             if(not_first){
-                printf(" %s\n", ascii_buffer);
+                printf("%s\n", ascii_buffer);
             }
             printf("0x%04x: ", index);
         }
 
-        printf(" %02x", packet_pointer[index]);
+        printf("%02x ", packet_pointer[index]);
 
         if(is_printable(packet_pointer[index])){
             ascii_buffer[index % 16] = packet_pointer[index];
@@ -414,7 +414,7 @@ void print_byte_offset(const u_char *packet_pointer, const int packet_length){
         }
         ascii_buffer[(index % 16) + 1] = '\0';
         not_first = true;
-        last_index = index;
+        last_index = index % 16;
     }
     if(last_index > 0){
         for(; last_index < 16; last_index++){
@@ -422,12 +422,6 @@ void print_byte_offset(const u_char *packet_pointer, const int packet_length){
         }
         printf(" %s\n", ascii_buffer);
     }
-    
-    //while((index % 16) != 0){
-    //    printf("   ");
-    //    i++;
-    //}
-    // vypise finalny ASCII buffer
 }
 
 void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char *packet){
@@ -492,6 +486,7 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
 
                 case IPPROTO_ICMP:
                     icmp_header = (struct icmphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
+                    print_byte_offset(packet, header->len);
                     break;
 
 
