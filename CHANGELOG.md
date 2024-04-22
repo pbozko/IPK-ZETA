@@ -1,0 +1,1 @@
+The program can properly parse arguments, apply a filter based on parsed arguments, sniff packets based on protocol type, print out packet info and contents. ICMPv6 filtering was not tested enough and might not work.
