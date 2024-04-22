@@ -63,7 +63,7 @@ void exit_error(string error_message){
     exit(EXIT_FAILURE);
 }
 
-bool is_numeric(const std::string& str){
+bool is_numeric(const string& str){
     for(char c : str){
         if(!isdigit(c) && c != '-'){
             return false;
@@ -72,7 +72,7 @@ bool is_numeric(const std::string& str){
     return true;
 }
 
-int convert_to_int(const std::string& str){
+int convert_to_int(const string& str){
     if(!is_numeric(str)){
         throw invalid_argument("Non-numeric character found in parameter.\n");
     }
@@ -134,7 +134,6 @@ void evaluate_argument_conflicts(){
         exit_error("Port parameter set but no protocol specified.");
     }
 
-    // TODO: find out if this is accurate, probably isnt
     if(port_flag && (destination_flag || source_flag)){
         exit_error("Redundant port number when source or destination specified.");
     }
@@ -191,7 +190,6 @@ void parse_arguments(int argc, char **argv){
 
         if(argument == "--interface" || argument == "-i"){
             // set interface
-            // TODO: validate interface
             check_argument_repetition(argument, interface_flag);
             try{
                 interface = string(argv[index + 1]);
@@ -335,14 +333,13 @@ string set_packet_filter(){
 
 // taken from https://stackoverflow.com/questions/54325137/c-rfc3339-timestamp-with-milliseconds-using-stdchrono
 string now_rfc3339(){
-  const auto now = chrono::system_clock::now();
-  const auto millis = chrono::duration_cast<chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
-  const auto c_now = chrono::system_clock::to_time_t(now);
+    const auto now = chrono::system_clock::now();
+    const auto millis = chrono::duration_cast<chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
+    const auto c_now = chrono::system_clock::to_time_t(now);
 
-  stringstream ss;
-  ss << put_time(gmtime(&c_now), "%FT%T") <<
-    '.' << setfill('0') << setw(3) << millis << 'Z';
-  return ss.str();
+    stringstream ss;
+    ss << put_time(gmtime(&c_now), "%FT%T") << '.' << setfill('0') << setw(3) << millis << "+01:00";
+    return ss.str();
 }
 
 // function imported from ipv6.c networking library, extending address-to-char parsing for IPv6 addresses
@@ -387,11 +384,13 @@ char *inet6_ntoa ( const struct in6_addr *in ){
  }
 
 void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char *packet){
+    cout << "packet\n";
     string timestamp = now_rfc3339();
 
     struct ether_header *ethernet_header = (struct ether_header *)packet;
     string mac_source_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_shost);
     string mac_destination_address = ether_ntoa((const struct ether_addr *)&ethernet_header->ether_dhost);
+    bpf_u_int32 frame_length = header->caplen;
 
     struct ip *ip_header;
     string ip_source_address;
@@ -401,29 +400,92 @@ void handle_packets(u_char *user, const struct pcap_pkthdr *header, const u_char
     struct ip6_hdr *ipv6_header;
     string ipv6_source_address;
     string ipv6_destination_address;
+    uint8_t ipv6_protocol;
+
+    struct tcphdr *tcp_header;
+    uint16_t tcp_source_port;
+    uint16_t tcp_destination_port;
+
+    struct udphdr *udp_header;
+    uint16_t udp_source_port;
+    uint16_t udp_destination_port;
+
+    struct icmphdr *icmp_header;
+
+    struct igmp *igmp_header;
+    struct in_addr igmp_group;
+
+    struct icmp6_hdr *icmp6_header;
+    struct arphdr *arp_header;
+
+    // TODO: proper timestamp, hexdumping (whole packet or just payload?), packet switching, ctrlc clean exit, frame length
 
     uint16_t ethernet_type = ntohs(ethernet_header->ether_type);
     switch(ethernet_type){
         case ETHERTYPE_IP:
             ip_header = (struct ip *)(packet + sizeof(struct ether_header));
-            ip_source_address = inet_ntoa(ip_header->ip_src); // inet_ntoa(*(struct in_addr *)&ip_header->ip_src); ??
+            ip_source_address = inet_ntoa(ip_header->ip_src);
             ip_destination_address = inet_ntoa(ip_header->ip_dst);
             ip_protocol = ip_header->ip_p;
+
+            switch(ip_protocol){
+                case IPPROTO_TCP:
+                    tcp_header = (struct tcphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
+                    tcp_source_port = tcp_header->th_sport;
+                    tcp_destination_port = tcp_header->th_dport;
+                    break;
+
+                case IPPROTO_UDP:
+                    udp_header = (struct udphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
+                    udp_source_port = udp_header->uh_sport;
+                    udp_destination_port = udp_header->uh_dport;
+                    break;
+
+                case IPPROTO_ICMP:
+                    icmp_header = (struct icmphdr *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
+                    break;
+
+
+                case IPPROTO_IGMP:
+                    igmp_header = (struct igmp *)(packet + (ip_header->ip_hl * 4) + sizeof(struct ethhdr));
+                    igmp_group.s_addr = igmp_header->igmp_group.s_addr;
+                    break;
+
+                default:
+                    // TODO: error?
+                    break;
+            }
+
+            //cout << "timestamp: " << timestamp.data() << endl;
+            //cout << "src MAC: "<< mac_source_address << endl;
+            //cout << "dst MAC: "<< mac_destination_address << endl;
+            //cout << "frame length: " << frame_length << endl;
+            //cout << "src IP: " << ip_source_address << endl;
+            //cout << "dst IP: " << ip_destination_address << endl;
+            //cout << "protocol: " << ip_protocol << endl;
+            //cout << endl;
             break;
 
         case ETHERTYPE_IPV6:
             ipv6_header = (struct ip6_hdr *)(packet + sizeof(struct ether_header));
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_src);
             ip_source_address = inet6_ntoa(&ipv6_header->ip6_dst);
+            ipv6_protocol = ipv6_header->ip6_ctlun.ip6_un1.ip6_un1_nxt;
+            switch(ipv6_protocol){
+                default:
+                    break;
+            }
             break;
 
         case ETHERTYPE_ARP:
-            
+            // cout << timestamp << endl;
+            // cout << "src MAC: "<< mac_source_address << endl;
+            // cout << "dst MAC: "<< mac_destination_address << endl;
+            // cout << "frame length: " << header->len << endl;
+            // cout << endl;
             break;
     }
-    
-    
-}
+} 
 
 int main(int argc, char **argv){
     parse_arguments(argc, argv);
