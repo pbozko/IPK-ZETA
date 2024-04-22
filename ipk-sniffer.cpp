@@ -337,13 +337,36 @@ string simplify_ipv6_address(){
 int main(int argc, char **argv){
     parse_arguments(argc, argv);
 
-    string filter = set_packet_filter();
-
     char error_buffer[PCAP_ERRBUF_SIZE];
+    bpf_u_int32 net = 0;
+    bpf_u_int32 mask = 0;
+    struct bpf_program packet_filter;
+
+    string filter_string = set_packet_filter();
+    const char *filter = filter_string.c_str();
+    // cout << filter;
     pcap_t *sniffer = pcap_open_live(interface.c_str(), 65535, 1, 1000, error_buffer);
+
     if(sniffer == NULL){
         exit_error("Error opening interface: " + string(error_buffer));
     }
+
+    if(pcap_datalink(sniffer) != DLT_EN10MB && pcap_datalink(sniffer) != DLT_EN3MB){
+        exit_error("Specified interface is not an ethernet device.");
+    }
+
+    if(pcap_lookupnet(interface.c_str(), &net, &mask, error_buffer) < 0){
+        exit_error("Unable to fetch netmask from interface '" + interface + "':" + string(error_buffer));
+    }
+    
+    if(pcap_compile(sniffer, &packet_filter, filter, 0, mask) < 0){
+        exit_error("Unable to parse filter '" + string(filter) + "': " + string(pcap_geterr(sniffer)));
+    }
+
+    if(pcap_setfilter(sniffer, &packet_filter) < 0){
+        exit_error("Unable to apply filter '" + string(filter) + "': " + string(pcap_geterr(sniffer)));
+    }
+    
 
     pcap_close(sniffer);
 
