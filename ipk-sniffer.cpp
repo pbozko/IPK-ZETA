@@ -14,6 +14,7 @@ using namespace std;
 #include <ctime>
 #include <iomanip>
 #include <sstream>
+#include <cstring>
 
 /**
  * Global variables
@@ -329,10 +330,45 @@ string now_rfc3339(){
   return ss.str();
 }
 
+string simplify_ipv6_address(){
+    return "";
+}
+
 int main(int argc, char **argv){
     parse_arguments(argc, argv);
     string filter = set_packet_filter();
-    cout << filter << "\n";
-    cout << now_rfc3339() << "\n";
+
+    char errbuf[PCAP_ERRBUF_SIZE];
+
+    // Open the network interface for sniffing
+    pcap_t* device = pcap_open_live("eth0", BUFSIZ, 1, 1000, errbuf);
+    if (device == NULL) {
+        std::cerr << "Error opening interface: " << errbuf << std::endl;
+        return 1;
+    }
+
+    // Set promiscuous mode (optional)
+    if (pcap_set_promisc(device, 1) != 0) {
+        std::cerr << "Error setting promiscuous mode" << std::endl;
+        return 1;
+    }
+
+    // Set packet filter (optional)
+    struct bpf_program fp;
+    if (pcap_compile(device, &fp, "tcp", 0, PCAP_NETMASK_UNKNOWN) == -1) {
+        std::cerr << "Error compiling filter expression" << std::endl;
+        return 1;
+    }
+    if (pcap_setfilter(device, &fp) == -1) {
+        std::cerr << "Error setting packet filter" << std::endl;
+        return 1;
+    }
+
+    // Start capturing packets
+    //pcap_loop(handle, -1, packet_handler, NULL);
+
+    // Close the handle when done
+    pcap_close(device);
+
     return 0;
 }
