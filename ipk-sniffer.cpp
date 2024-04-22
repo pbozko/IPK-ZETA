@@ -10,6 +10,38 @@ using namespace std;
 #include <iostream>
 #include <string>
 #include <pcap.h>
+#include <chrono>
+#include <ctime>
+#include <iomanip>
+#include <sstream>
+
+/**
+ * Global variables
+*/
+bool interface_flag = false;
+string interface;
+
+bool tcp_flag = false;
+bool udp_flag = false;
+
+bool port_flag = false;
+int port_number;
+
+bool source_flag = false;
+int source_port_number;
+
+bool destination_flag = false;
+int destination_port_number;
+
+bool icmp4_flag = false;
+bool icmp6_flag = false;
+bool ndp_flag = false;
+bool mld_flag = false;
+bool arp_flag = false;
+bool igmp_flag = false;
+
+bool packets_flag = false;
+int number_of_packets = 1;
 
 void exit_error(string error_message){
     cout << error_message;
@@ -43,8 +75,8 @@ void print_help(){
             "--port-source <number>         - specified port number must be source.\n"
             "--icmp4    - display only ICMPv4 packets.\n"
             "--icmp6    - display only ICMPv6 echo request/response.\n"
-            "--ndp      - dispaly only NDP packets (subset of ICMPv6).\n"
-            "--mld      - display only MLD packets (subset of ICMPv6).\n"
+            "--ndp      - dispaly only NDP packets.\n"
+            "--mld      - display only MLD packets.\n"
             "--arp      - display only ARP frames.\n"
             "--igmp     - display only IGMP packets.\n"
             "-n <number> - number of packets to display.\n"
@@ -72,34 +104,6 @@ void print_interfaces(){
     exit(EXIT_SUCCESS);
 }
 
-/**
- * Global variables
-*/
-bool interface_flag = false;
-string interface;
-
-bool tcp_flag = false;
-bool udp_flag = false;
-
-bool port_flag = false;
-int port_number;
-
-bool source_flag = false;
-int source_port_number;
-
-bool destination_flag = false;
-int destination_port_number;
-
-bool icmp4_flag = false;
-bool icmp6_flag = false;
-bool ndp_flag = false;
-bool mld_flag = false;
-bool arp_flag = false;
-bool igmp_flag = false;
-
-bool packets_flag = false;
-int number_of_packets = 1;
-
 void check_argument_repetition(string flag_name, bool flag_value){
     if(flag_value){
         exit_error("Argument '" + flag_name + "' is set multiple times.\n");
@@ -107,12 +111,17 @@ void check_argument_repetition(string flag_name, bool flag_value){
 }
 
 void evaluate_argument_conflicts(){
+    if(!interface_flag){
+        exit_error("Missing '--interface' argument (no network interface specififed).\n");
+    }
+
     if((port_flag || destination_flag || source_flag) && !tcp_flag && !udp_flag){
         exit_error("Port parameter set but no protocol specified.\n");
     }
+
     // TODO: find out if this is accurate, probably isnt
-    if(destination_flag && source_flag && port_flag){
-        exit_error("Redundant port number when source and destination already specified.\n");
+    if(port_flag && (destination_flag || source_flag)){
+        exit_error("Redundant port number when source or destination specified.\n");
     }
 
     if(port_number < 0 || port_number > 65535){
@@ -147,8 +156,6 @@ int set_value_int(const string &argument, char **argv, int *index){
     return value;
 }
 
-
-
 void parse_arguments(int argc, char **argv){
     if(argc == 1 || (argc == 2 && (string(argv[1]) == "-i" || string(argv[1]) == "--interface"))){
         print_interfaces();
@@ -174,6 +181,7 @@ void parse_arguments(int argc, char **argv){
             try{
                 interface = string(argv[index + 1]);
                 interface_flag = true;
+                index++;
             }catch(const exception &e){
                 exit_error(argument + " is missing parameter.\n");
             }            
@@ -248,7 +256,83 @@ void parse_arguments(int argc, char **argv){
     evaluate_argument_conflicts();
 }
 
+string get_port_string(string port_type, int port_number){
+    return " " + port_type + " " + to_string(port_number); 
+}
+
+string set_protocol_string(string protocol_name){
+    string protocol_string = "";
+    
+    protocol_string += protocol_name;
+    if(port_flag){
+        protocol_string += get_port_string("port", port_number);
+    } else if(source_flag && destination_flag){
+        protocol_string += get_port_string("src port", source_port_number) + " and " + protocol_name + get_port_string("dst port", destination_port_number);
+    } else if(source_flag){
+        protocol_string += get_port_string("src port", source_port_number);
+    } else if(destination_flag){
+        protocol_string += get_port_string("dst port", destination_port_number);
+    }
+
+    protocol_string += " or ";
+    return protocol_string;
+}
+
+string set_packet_filter(){
+    string filter_string = "";
+
+    if(tcp_flag){
+        filter_string += set_protocol_string("tcp");
+    }
+
+    if(udp_flag){
+        filter_string += set_protocol_string("udp");
+    }
+
+    if(icmp4_flag){
+        filter_string += "icmp or ";
+    }
+
+    if(icmp6_flag){
+        filter_string += "icmp6[0] = 128 or icmp6[0] = 129 or ";
+    }
+
+    if(ndp_flag){
+        filter_string += "icmp6[0] = 135 or icmp6[0] = 136 or ";
+    }
+
+    if(mld_flag){
+        filter_string += "icmp6[0] = 130 or icmp6[0] = 131 or icmp6[0] = 132 or ";
+    }
+
+    if(arp_flag){
+        filter_string += "arp or ";
+    }
+
+    if(igmp_flag){
+        filter_string += "igmp or ";
+    }
+
+    filter_string.erase(filter_string.end() - 3, filter_string.end());
+    return filter_string;
+}
+
+// taken from https://stackoverflow.com/questions/54325137/c-rfc3339-timestamp-with-milliseconds-using-stdchrono
+string now_rfc3339(){
+  const auto now = chrono::system_clock::now();
+  const auto millis = chrono::duration_cast<chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
+  const auto c_now = chrono::system_clock::to_time_t(now);
+
+  stringstream ss;
+  ss << put_time(gmtime(&c_now), "%FT%T") <<
+    '.' << setfill('0') << setw(3) << millis << 'Z';
+  return ss.str();
+}
+
 int main(int argc, char **argv){
     parse_arguments(argc, argv);
+    string filter = set_packet_filter();
+    cout << filter << "\n";
+    cout << now_rfc3339() << "\n";
     return 0;
 }
