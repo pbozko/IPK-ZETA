@@ -159,9 +159,4 @@ Press `Ctrl+C` to stop capture at any time. The sniffer handles `SIGINT` and exi
 - IPv6 extension headers are not parsed; only the first `Next Header` field is inspected.
 - ICMP type codes are printed as raw integers rather than human-readable names.
 - IPv6 source/destination addresses contain a bug in the current code: both `ip_source_address` and `ip_destination_address` are set from `ip6_dst` (see `handle_packets`).
-
----
-
-## License
-
-This project was developed as part of the IPK course. See your institution's academic guidelines regarding reuse and redistribution.
+- 
